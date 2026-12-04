@@ -65,6 +65,18 @@ test('difficulty, pointer/keyboard marking, loss, new-field recovery and win wor
   assert.equal(el('progress').style.width,'100%');
   assert.equal(cell(win.cells.findIndex(c=>c.mine)).textContent,'⚑');
   window.emit('pagehide');assert.equal(saved().status,'won');
+  assert.equal(el('board').emit('contextmenu'),false,'a non-cell context menu is not intercepted');
+  assert.equal(el('board').emit('keydown',{key:'ArrowLeft'}),false,'the board background is not a cell');
+  assert.equal(k(0,'Tab'),false,'unrelated keyboard navigation is not intercepted');
+  const oldSave=store.get(key);
+  localStorage.setItem=()=>{throw new Error('storage not available');};
+  el('restart').emit('click');
+  assert.match(el('storage-note').textContent,/Device storage is unavailable/);
+  assert.equal(el('state-label').textContent,'Uncharted ground');
+  event('click',40);
+  assert.equal(el('state-label').textContent,'One square at a time');
+  assert.equal(store.get(key),oldSave,'blocked persistence does not change the last saved field');
+
  } finally {
   Date.now=originalNow;globalThis.setInterval=originalInterval;Math.random=originalRandom;
   for(const name of ['document','window','localStorage'])delete globalThis[name];
