@@ -1,9 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const key='fieldwork.game.v1';
-test('difficulty, pointer/keyboard marking, loss, new-field recovery and win work through the actual app handlers',async()=>{
+const startup=process.env.FIELDWORK_STARTUP;
+test(startup ? 'the app handles '+startup+' startup state' : 'difficulty, marking, loss, recovery and win through the app handlers',async()=>{
  let timer,now=1000,focused,seed=42;
  const store=new Map();
+ if(startup==='damaged')store.set(key,'{truncated');
+ if(startup==='restore'){
+  const {createGame,reveal,encode,seeded}=await import('../../src/game.ts');
+  const g=createGame('intermediate');
+  reveal(g,85,500,seeded(42));
+  store.set(key,encode(g,950));
+ }
  class E{
   children=[];attrs={};events={};dataset={};style={setProperty(){}};classList={toggle(){}};
   append(e){this.children.push(e);}
@@ -26,9 +34,28 @@ test('difficulty, pointer/keyboard marking, loss, new-field recovery and win wor
  const originalNow=Date.now,originalInterval=globalThis.setInterval,originalRandom=Math.random;
  Math.random=()=>((seed=(1664525*seed+1013904223)>>>0)/4294967296);
  Date.now=()=>now;
- Object.assign(globalThis,{document:{querySelector:s=>el(s.slice(1)),getElementById:el,createElement:()=>new E(),querySelectorAll:()=>presets},window:new E(),localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)},setInterval(fn){timer=fn;}});
+ Object.assign(globalThis,{document:{querySelector:s=>el(s.slice(1)),getElementById:el,createElement:()=>new E(),querySelectorAll:()=>presets},window:new E(),localStorage:{getItem:k=>{if(startup==='unavailable')throw new Error('read blocked');return store.get(k)??null;},setItem:(k,v)=>{if(startup==='unavailable')throw new Error('write blocked');store.set(k,v);}},setInterval(fn){timer=fn;}});
  try {
   await import('../../src/main.ts');
+  if(startup==='unavailable'){
+   assert.equal(el('state-label').textContent,'Uncharted ground');
+   assert.match(el('storage-note').textContent,/Device storage is unavailable/);
+   event('click',40);
+   assert.equal(el('state-label').textContent,'One square at a time');
+   assert.equal(store.size,0);
+   return;
+  }
+  if(startup==='restore'){
+   assert.match(el('status').textContent,/Your field is restored/);
+   assert.equal(el('board').attrs['aria-colcount'],'16');
+   assert.equal(saved().elapsedMs,450);
+   return;
+  }
+  if(startup==='damaged'){
+   assert.match(el('status').textContent,/could not be restored/);
+   assert.equal(saved().status,'ready');
+   return;
+  }
   assert.equal(el('state-label').textContent,'Uncharted ground');
   presets[1].emit('click');assert.equal(el('board').attrs['aria-colcount'],'16');
   assert.equal(presets[1].attrs['aria-pressed'],'true');
@@ -64,7 +91,10 @@ test('difficulty, pointer/keyboard marking, loss, new-field recovery and win wor
   assert.equal(el('best').textContent,'PERSONAL BEST 00:04');
   assert.equal(el('progress').style.width,'100%');
   assert.equal(cell(win.cells.findIndex(c=>c.mine)).textContent,'⚑');
+  timer();assert.equal(el('timer').textContent,'00:04');
   window.emit('pagehide');assert.equal(saved().status,'won');
+  assert.equal(el('board').emit('click'),false);
+  const oldFocus=focused;el('board').emit('focusin');assert.equal(focused,oldFocus);
   assert.equal(el('board').emit('contextmenu'),false,'a non-cell context menu is not intercepted');
   assert.equal(el('board').emit('keydown',{key:'ArrowLeft'}),false,'the board background is not a cell');
   assert.equal(k(0,'Tab'),false,'unrelated keyboard navigation is not intercepted');
