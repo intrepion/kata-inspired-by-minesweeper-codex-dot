@@ -39,13 +39,23 @@ if (output) {
 } else {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'fieldwork-coverage-'));
   try {
-    const run = spawnSync(process.execPath, [
+    const coverageArgs = [
       '--import', fileURLToPath(import.meta.url),
-      '--import', './tests/fieldwork/preload.mjs',
-      '--test', './tests/fieldwork/engine-check.mjs', './tests/fieldwork/ui-check.mjs',
-    ], { cwd: root, stdio: 'inherit', env: { ...process.env, FIELDWORK_COVERAGE_DIR: out } });
-    if (run.error) throw run.error;
-    if (run.status !== 0) throw new Error('Fieldwork coverage cases did not pass.');
+      '--import', './tests/fieldwork/preload.mjs', '--test',
+    ];
+    const ui = './tests/fieldwork/ui-check.mjs';
+    const runCases = (files, FIELDWORK_STARTUP = '') => {
+      const run = spawnSync(process.execPath, [...coverageArgs, ...files], {
+        cwd: root, stdio: 'inherit', env: {
+          ...process.env, FIELDWORK_COVERAGE_DIR: out, FIELDWORK_STARTUP,
+        },
+      });
+      if (run.error) throw run.error;
+      if (run.status !== 0) throw new Error('Fieldwork coverage cases did not pass.');
+    };
+    runCases(['./tests/fieldwork/engine-check.mjs', ui]);
+    // Each startup case loads a fresh main module so storage is read again.
+    for (const state of ['restore', 'damaged', 'unavailable']) runCases([ui], state);
     const map = libCoverage.createCoverageMap(zeros);
     const exercised = new Set();
     for (const f of fs.readdirSync(out)) {
